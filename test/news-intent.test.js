@@ -83,6 +83,27 @@ test('FoVerse prompt preserves the complete negative examples and Turkish style 
   assert.match(html, /const system=.*FO_VERSE_DIALOGUE_RULES/);
 });
 
+test('FoVerse includes the complete live agenda and dynamic context JSON', () => {
+  const dynamicContext = html.match(/const FOVERSE_DYNAMIC_CONTEXT=`([\s\S]*?)`;/)?.[1];
+  assert.ok(dynamicContext, 'the FoVerse dynamic context should be defined');
+  for (const requiredText of [
+    'BÖLÜM 5.2: CANLI GÜNDEM VE DİNAMİK VERİ ENTEGRASYON ŞABLONU',
+    '"guncel_tarih": "2026-11-28"',
+    '"saat_dilimi": "UTC+3"',
+    '"canli_baglanti_aktif": true',
+    '"id": "NEWS_01"',
+    'Bağımsız oyun geliştiricileri için yeni nesil yapay zeka fizik motoru duyuruldu.',
+    'Geliştiricilerin düşük donanımlarda bile gerçek zamanlı sıvı ve yıkım fiziği simüle etmesini sağlayan açık kaynak araç yayınlandı.',
+    '"id": "NEWS_02"',
+    'Yeni derin uzay teleskobu ötegezegen atmosferinde su buharı tespit etti.',
+    'Dünya\'dan 120 ışık yılı uzaklıktaki kayalık bir gezegende yaşam belirtisi olabilecek kimyasal izler gözlemlendi.',
+    '"id": "NEWS_03"',
+    'Kuantum şifreleme protokolleri mobil cihazlara entegre ediliyor.',
+    'Yeni nesil işlemciler donanım seviyesinde kırılması imkansız şifreleme anahtarları üretebilecek.',
+  ]) assert.ok(dynamicContext.includes(requiredText), `missing dynamic context text: ${requiredText}`);
+  assert.match(html, /clockBlock\+'\\n\\n'\+FOVERSE_DYNAMIC_CONTEXT/);
+});
+
 test('all inline scripts remain syntactically valid', () => {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.ok(scripts.length > 0, 'at least one inline script should be present');

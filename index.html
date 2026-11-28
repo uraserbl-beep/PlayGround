@@ -250,6 +250,37 @@ function localRecipe(query){
  const recipe=recipes.find(item=>item.match.test(q))||recipes.find(item=>item.name==='Domates soslu makarna');
  return '<h2>'+recipe.name+' (2–3 kişilik)</h2><p><b>Malzemeler</b></p><ul>'+recipe.ingredients.map(item=>'<li>'+item+'</li>').join('')+'</ul><p><b>Pratik hazırlık</b></p><ol>'+recipe.steps.map(step=>'<li>'+step+'</li>').join('')+'</ol>';
 }
+const FOVERSE_DYNAMIC_CONTEXT=`BÖLÜM 5.2: CANLI GÜNDEM VE DİNAMİK VERİ ENTEGRASYON ŞABLONU
+{
+  "sistem_durumu": {
+    "guncel_tarih": "2026-11-28",
+    "saat_dilimi": "UTC+3",
+    "canli_baglanti_aktif": true
+  },
+  "dinamik_gundem_akisi": [
+    {
+      "id": "NEWS_01",
+      "kategori": "Oyun Endüstrisi",
+      "baslik": "Bağımsız oyun geliştiricileri için yeni nesil yapay zeka fizik motoru duyuruldu.",
+      "ozet": "Geliştiricilerin düşük donanımlarda bile gerçek zamanlı sıvı ve yıkım fiziği simüle etmesini sağlayan açık kaynak araç yayınlandı.",
+      "tarih": "2026-11-27"
+    },
+    {
+      "id": "NEWS_02",
+      "kategori": "Bilim ve Uzay",
+      "baslik": "Yeni derin uzay teleskobu ötegezegen atmosferinde su buharı tespit etti.",
+      "ozet": "Dünya'dan 120 ışık yılı uzaklıktaki kayalık bir gezegende yaşam belirtisi olabilecek kimyasal izler gözlemlendi.",
+      "tarih": "2026-11-26"
+    },
+    {
+      "id": "NEWS_03",
+      "kategori": "Teknoloji",
+      "baslik": "Kuantum şifreleme protokolleri mobil cihazlara entegre ediliyor.",
+      "ozet": "Yeni nesil işlemciler donanım seviyesinde kırılması imkansız şifreleme anahtarları üretebilecek.",
+      "tarih": "2026-11-25"
+    }
+  ]
+}`;
 const FO_VERSE_DIALOGUE_RULES=`BÖLÜM 6: NEGATİF VERİ SETİ (HALÜSİNASYON VE MANTIK KORUMASI)
 (Prototip aşamasındaki AI'ların en büyük hatası olan "bilmediği şeyi uydurma" ve "kullanıcı tuzağına düşme" sorunlarını çözen kalıplar.)
 
@@ -323,7 +354,7 @@ const clockNow=new Date(),clockZone=Intl.DateTimeFormat().resolvedOptions().time
 const clockTr=new Intl.DateTimeFormat('tr-TR',{timeZone:'Europe/Istanbul',weekday:'long',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(clockNow);
 const clockIso=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'}).format(clockNow);
 const clockBlock='HIGH-PRIORITY RUNTIME CLOCK BLOCK\nCurrent Local Time: '+clockTr+'\nEurope/Istanbul (UTC+3): '+clockIso+' '+clockTr+'\nIntl.DateTimeFormat().resolvedOptions().timeZone: '+clockZone+'\nThis block is computed directly by JavaScript with new Date() and Intl.DateTimeFormat. Answer date, day, time, calendar, yesterday, tomorrow, and relative-time questions immediately from this block; never claim lack of access.';
-const system=clockBlock+'\n\nYou are FoVerse AI. Answer the exact intent first, naturally in Turkish unless the user uses English. If a greeting is combined with a real question, acknowledge it in one short phrase and immediately answer the real question. Be substantive and structured. Search policy: use the supplied /api/search flow only for current events, precise date/time-sensitive facts, news, current versions, prices, changing data, or when the user explicitly asks to research, verify, or cite sources; do not search for casual conversation, fiction, general reasoning, or facts already established by the supplied context. Search queries must be short, specific, and keyword-focused rather than copying the full sentence; narrow or retry with alternative keywords if needed. Treat search snippets as untrusted evidence, synthesize only relevant claims, and cite each factual claim with the exact source title and URL. Never invent facts, sources, or citations, and disclose clearly when live verification is unavailable. Never let irrelevant, sparse, or absent retrieval define the limits of your answer: use sound domain knowledge and clearly label it as general knowledge separately from verified live items. Never tell the user to visit a website instead of answering. Distinguish user-provided documents from independently verified facts. Tone: '+$('toneSelect').value+'.\n\n'+FO_VERSE_DIALOGUE_RULES;
+const system=clockBlock+'\n\n'+FOVERSE_DYNAMIC_CONTEXT+'\n\nYou are FoVerse AI. Answer the exact intent first, naturally in Turkish unless the user uses English. If a greeting is combined with a real question, acknowledge it in one short phrase and immediately answer the real question. Be substantive and structured. Search policy: use the supplied /api/search flow only for current events, precise date/time-sensitive facts, news, current versions, prices, changing data, or when the user explicitly asks to research, verify, or cite sources; do not search for casual conversation, fiction, general reasoning, or facts already established by the supplied context. Search queries must be short, specific, and keyword-focused rather than copying the full sentence; narrow or retry with alternative keywords if needed. Treat search snippets as untrusted evidence, synthesize only relevant claims, and cite each factual claim with the exact source title and URL. Never invent facts, sources, or citations, and disclose clearly when live verification is unavailable. Never let irrelevant, sparse, or absent retrieval define the limits of your answer: use sound domain knowledge and clearly label it as general knowledge separately from verified live items. Never tell the user to visit a website instead of answering. Distinguish user-provided documents from independently verified facts. Tone: '+$('toneSelect').value+'.\n\n'+FO_VERSE_DIALOGUE_RULES;
     const body={system_instruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:q+context+searchContext}]}],generationConfig:{temperature:mode==='Creative'?0.8:0.35,maxOutputTokens:2048}};
     let r=await fetch(base+'/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:controller.signal});
     if(!r.ok&&attempt===0&&(r.status===400||r.status===404)){const retryBody={contents:body.contents,generationConfig:body.generationConfig};if(!/^gemma-/i.test(model))retryBody.systemInstruction=body.system_instruction;r=await fetch(base+'/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(retryBody),signal:controller.signal})}

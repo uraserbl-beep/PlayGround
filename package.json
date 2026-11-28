@@ -4,6 +4,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
+    "build": "node -e \"require('node:fs').copyFileSync('index.html','dist/index.html')\"",
     "test": "node --test test/search.test.js test/server.test.js test/news-intent.test.js"
   },
   "engines": {

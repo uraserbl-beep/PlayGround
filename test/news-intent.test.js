@@ -121,6 +121,8 @@ test('history filters and technology queries show their matching archive/stream'
   assert.equal(context.appState.historyItems.length, 146);
   assert.equal(context.appState.techItems.length, 3);
 
+  context.window.historySearchMatches = context.window.historySearchMatches;
+
   context.window.selectHistoryCat('Antik Çağ');
   const historyList = elements.get('history-list').innerHTML;
   assert.match(historyList, /Klasik Akdeniz ve Düşünce Gelenekleri/);
@@ -129,6 +131,10 @@ test('history filters and technology queries show their matching archive/stream'
   assert.match(context.runQuery('teknoloji'), /Otonom Ajanlar ve Çok Modlu Sistemler/);
   assert.match(context.runQuery('penisilin'), /Penisilinin Keşfi \(1928\)/);
   assert.equal(context.window.historySearchMatches('penisilin')[0].title, 'Penisilinin Keşfi (1928)');
+  const archiveMatches = context.window.historySearchMatches('penisilin');
+  assert.ok(archiveMatches.length > 0);
+  assert.ok(archiveMatches.length <= 146);
+  assert.equal(archiveMatches[0].period, '1928');
   context.window.selectHistoryCat('Bilim, Teknoloji ve İcatlar');
   assert.match(elements.get('history-list').innerHTML, /DNA'nın Çift Sarmal Yapısı/);
   assert.match(elements.get('tech-list').innerHTML, /Yeni Nesil Çipler/);

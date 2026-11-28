@@ -118,7 +118,7 @@ test('agenda categories maintain the visible numbered list for detail follow-ups
 
 test('history filters and technology queries show their matching archive/stream', () => {
   const { context, elements } = loadChronoPulse();
-  assert.equal(context.appState.historyItems.length, 173);
+  assert.equal(context.appState.historyItems.length, 178);
   assert.equal(context.appState.techItems.length, 3);
 
   context.window.selectHistoryCat('Antik Çağ');

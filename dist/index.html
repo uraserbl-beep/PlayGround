@@ -748,6 +748,29 @@ try{window.addEventListener('resize',()=>{if(document.activeElement===$('input')
         return { item: h, score };
       }).filter(match => match.score > 0).sort((a, b) => b.score - a.score).map(match => match.item);
     }
+    function inferQueryIntent(rawText) {
+      const q = String(rawText || '').toLocaleLowerCase('tr-TR');
+      if (/\b(güncel|son dakika|bugün|şu an|canlı|haber|nedir oldu|kim kazandı|bugünkü)\b/i.test(q)) return 'live';
+      if (/\b(tarihçe|tarih|antik|orta çağ|modern|icat|köken|mitoloji|evrensel kültür|yunan|nors|iskandinav|mısır|distopya|siberpunk|cyberpunk|lovecraft|kozmik korku|elektrik|elektromanyetik|ampul|alternatif akım|izafiyet|görelilik|kütleçekimi|penisilin|antibiyotik|transistör|dna|internet|world wide web|arpanet|derin öğrenme|yapay zekâ|yapay zeka|alan turing|transformer|llm|nintendo|konsol|sega|atari|faraday|edison|tesla|einstein|fleming|franklin|watson|crick|turing|berners-lee)\b/i.test(q)) return 'archive';
+      if (/\b(tarih nedir|bugünün tarihi|bugün günlerden ne|bugün hangi gün|günlerden ne|what date is it|what day is it|what time is it)\b/i.test(q)) return 'archive';
+      return 'general';
+    }
+    function archivePipeline(rawText) {
+      const intent = inferQueryIntent(rawText);
+      if (intent !== 'archive') return { intent, keywords: [], matches: [], answer: '' };
+      const normalized = String(rawText || '').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+      const stopWords = new Set(['tarih','tarihi','tarihce','ozet','ozetle','liste','tablo','soru','sor','yaz','hikaye','senaryo','sinav','test','hakkinda','bilgi','goster','ver','bir','icin','ve','detay','ara','nedir','kim','ne','olan','hangi','oyun','oyunu','oyunlari','oyunları']);
+      let keywords = [...new Set(normalized.split(/[^a-z0-9]+/i).filter(t => t && !stopWords.has(t)))];
+      const synonymMap = { nintendo:['nintendo','oyun tarihi','magnavox','atari','konsol'], konsol:['konsol','magnavox','atari','nintendo','ev oyun'], sega:['sega','konsol','atari','nintendo'] };
+      Object.keys(synonymMap).forEach(term => { if (normalized.includes(term)) keywords.push(...synonymMap[term]); });
+      keywords = [...new Set(keywords)].slice(0,12);
+      const matches = historySearchMatches(rawText).slice(0,8);
+      if (!matches.length) return { intent, keywords, matches, answer: '<strong>🏛️ Tarih Arşivi:</strong> Bu sorguyla arşivde eşleşen gerçek bir kayıt bulunamadı.' };
+      const answer = '<strong>🏛️ Tarih Arşivi · Tarih Öncesi → 2026:</strong><br/>' + matches.map(m => `• <strong>[${m.period} · ${m.cat}] ${m.title}:</strong> ${m.summary} <span class="meta">Mekânlar: ${m.places} · Kavramlar: ${(m.keywords || m.concepts).join(', ')}</span>`).join('<br/>');
+      return { intent, keywords, matches, answer };
+    }
+    window.inferQueryIntent = inferQueryIntent;
+    window.archivePipeline = archivePipeline;
     function runQuery(rawText) {
       const q = rawText.trim().toLowerCase();
       const numMatch = q.match(/(\d+)\s*\.?\s*(gündem|haber|madde|sıra|detay)?/);
@@ -755,11 +778,8 @@ try{window.addEventListener('resize',()=>{if(document.activeElement===$('input')
         const idx = parseInt(numMatch[1], 10) - 1; const found = state.lastShownAgenda[idx];
         return found ? `<strong>#${idx + 1} ${found.cat} — ${found.title}</strong><br/>${found.summary}<br/><span class="meta">Durum: ${found.currentState}</span>` : `Listedeki ${idx + 1}. kayıt bulunamadı.`;
       }
-      if (/(tarih|tarihçe|antik|orta çağ|modern|icat|köken|mitoloji|evrensel kültür|yunan|nors|iskandinav|mısır|türk mitolojisi|gılgamış|kahramanın yolculuğu|distopya|siberpunk|cyberpunk|lovecraft|kozmik korku|2026|elektrik|elektromanyetik|ampul|alternatif akım|izafiyet|görelilik|kütleçekimi|penisilin|antibiyotik|transistör|dna|çift sarmal|internet|world wide web|arpanet|derin öğrenme|yapay zek[âa]|alan turing|transformer|llm|faraday|edison|tesla|einstein|fleming|franklin|watson|crick|turing|berners-lee)/i.test(q)) {
-        const matches = historySearchMatches(rawText);
-        if (!matches.length) return "<strong>🏛️ Tarih Arşivi:</strong> Bu sorguyla arşivde eşleşen gerçek bir kayıt bulunamadı.";
-        return "<strong>🏛️ Tarih Arşivi · Tarih Öncesi → 2026:</strong><br/>" + matches.map(m => `• <strong>[${m.period} · ${m.cat}] ${m.title}:</strong> ${m.summary} <span class=\"meta\">Mekânlar: ${m.places} · Kavramlar: ${(m.keywords || m.concepts).join(", ")}</span>`).join("<br/>");
-      }
+      const archive = archivePipeline(rawText);
+      if (archive.intent === 'archive') return archive.answer;
       if (/(teknoloji|yapay zeka|ai|çip|robot|uzay|gelişen)/i.test(q)) return "<strong>⚡ Gelişen Teknoloji:</strong><br/>" + state.techItems.map(t => `• <strong>[${t.tag}] ${t.title}:</strong> ${t.detail}`).join("<br/>");
       return "Gündem, teknoloji veya tarihçe için anahtar kelime ya da sayısal gündem sırası (örn: '2. gündem detayı') girebilirsiniz.";
     }

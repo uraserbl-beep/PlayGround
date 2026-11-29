@@ -41,11 +41,21 @@ function loadChronoPulse(fetchImpl = async () => { throw new Error('Unexpected f
     setInterval(callback, delay) { intervals.push({ callback, delay }); return intervals.length; },
   };
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
-  const script = scripts.find((candidate) => candidate.includes('const AGENDA_CATEGORIES') && candidate.includes('function shouldSearch'))
-    || scripts.find((candidate) => candidate.includes('const AGENDA_CATEGORIES'));
-  assert.ok(script, 'the ChronoPulse inline script should be present');
-  vm.runInNewContext(script, context);
-  vm.runInNewContext('this.appState = state; this.runQuery = runQuery; this.shouldSearch = shouldSearch; this.buildSearchQuery = buildSearchQuery; this.searchWeb = searchWeb;', context);
+  const liveScript = scripts.find((candidate) => candidate.includes('function shouldSearch') && candidate.includes('async function send'));
+  const appScript = scripts.find((candidate) => candidate.includes('const AGENDA_CATEGORIES'));
+  assert.ok(liveScript, 'the live search inline script should be present');
+  assert.ok(appScript, 'the ChronoPulse inline script should be present');
+  vm.runInNewContext(liveScript, context);
+  vm.runInNewContext(appScript, context);
+  vm.runInNewContext(
+    `this.appState = typeof state !== 'undefined' ? state : null;` +
+    `this.runQuery = typeof runQuery !== 'undefined' ? runQuery : null;` +
+    `this.shouldSearch = typeof shouldSearch !== 'undefined' ? shouldSearch : null;` +
+    `this.buildSearchQuery = typeof buildSearchQuery !== 'undefined' ? buildSearchQuery : null;` +
+    `this.searchWeb = typeof searchWeb !== 'undefined' ? searchWeb : null;` +
+    `this.historySearchMatches = typeof historySearchMatches !== 'undefined' ? historySearchMatches : null;`,
+    context,
+  );
   return { context, elements, intervals };
 }
 
@@ -220,7 +230,7 @@ test('Steam news query bypasses archive and reaches live search with fallback me
   const query = 'Steam e hangi oyunlar çıktı en son';
   const intent = newsIntent.classifyIntent(query);
 
-  assert.equal(intent.category, 'NEWS_CATEGORY');
+  assert.equal(intent, 'NEWS_CATEGORY');
   assert.equal(newsIntent.topicFor(query).label, 'Oyun gündemi');
 
   let liveRequest;
@@ -250,7 +260,7 @@ test('Steam news query bypasses archive and reaches live search with fallback me
   const liveResult = await liveApp.searchWeb(query);
   assert.equal(liveResult.ok, true);
   assert.equal(liveRequest.url, '/api/search');
-  assert.equal(liveRequest.options.query, 'Oyun gündemi Steam son çıkan oyunlar güncel haber 2026');
+  assert.equal(liveRequest.options.query, 'Oyun gündemi son dakika oyun haberleri Steam PlayStation Xbox Nintendo 2026');
   assert.equal(liveResult.source, 'google_search');
 
   const fallbackApp = loadChronoPulse(async () => ({

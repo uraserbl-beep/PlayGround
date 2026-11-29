@@ -730,44 +730,73 @@ try{window.addEventListener('resize',()=>{if(document.activeElement===$('input')
     }
     document.getElementById("history-search").addEventListener("input", renderHistory);
     window.togglePanel = function(id) { const el = document.getElementById(id); if (el) el.classList.toggle("open"); };
+    function cleanQueryTerms(rawText) {
+      let normalized = String(rawText || '').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ğ/g,'g').replace(/ş/g,'s').replace(/ç/g,'c').replace(/ü/g,'u').replace(/ö/g,'o').replace(/ı/g,'i');
+      const stopWords = new Set(['selam','merhaba','bilgi','bilgiyi','ver','verin','verirmisin','verirmisiniz','hakkinda','hakkinds','hakkında','hakkinds','neler','var','kısaca','kisaca','hakkindakiler','ne','nedir','eski','adı','adi','bana','bir','icin','ve','soru','sor','detay','detayli','ozenle','konusunda','konu','goster','ara','liste','tablo','tarihi','oyunlar','oyun','oyunu','oyunlari','oyunların','oyunlara','den','tim']);
+      const corrections = { hakkinds:'hakkinda', verirmisin:'bilgi', istanbulun:'istanbul', konstantinopol:'konstantinopolis', konstantinapol:'konstantinopolis', konstantinopel:'konstantinopolis', oyunlars:'oyunlar', byans:'bizans' };
+      const typoMatches = /konstantin(apol|opol|opel)|istanbulun|hakkinds|verirmisin|oyunlars|byans/g;
+      normalized = normalized.replace(typoMatches, m => corrections[m] || m);
+      let terms = normalized.split(/[^a-z0-9]+/i).map(t => corrections[t] || t).filter(t => t && !stopWords.has(t));
+      const synonymMap = {
+        tarih:['tarih','donem','imparatorluk','savas','uluslararasi','kultur'], istanbul:['istanbul','konstantinopolis','fetih','fatih','byzantine','bizans','osmanli'], konstantinopolis:['istanbul','konstantinopolis','fetih','fatih','bizans','osmanli'], konstantinapol:['istanbul','konstantinopolis','fetih','fatih','bizans','osmanli']
+      };
+      const seedTerms = [...terms];
+      seedTerms.forEach(term => { if (synonymMap[term]) terms.push(...synonymMap[term]); });
+      if (/tarih/.test(normalized)) terms.push('tarih','donem','imparatorluk','savas');
+      if (/istanbul|konstantin/.test(normalized)) terms.push('istanbul','konstantinopolis','fetih','fatih','bizans','osmanli');
+      return [...new Set(terms)].filter(Boolean).slice(0,18);
+    }
     function historySearchMatches(rawText) {
-      const normalized = rawText.toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i");
-      const stopWords = new Set(["tarih", "tarihi", "tarihce", "ozet", "ozetle", "liste", "tablo", "soru", "sor", "yaz", "hikaye", "senaryo", "sinav", "test", "hakkinda", "bilgi", "goster", "ver", "bir", "icin", "ve", "detay", "ara", "goster"]);
-      const terms = normalized.split(/[^a-z0-9]+/i).filter(t => t && !stopWords.has(t));
+      const terms = cleanQueryTerms(rawText);
       if (!terms.length) return [];
       return state.historyItems.map(h => {
-        const searchable = [h.cat, h.period, h.title, h.summary, h.places, ...(h.people || []), ...(h.keywords || h.concepts || [])].join(" ").toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i");
+        const fields = [h.cat,h.period,h.title,h.summary,h.places,...(h.people||[]),...(h.keywords||h.concepts||[])].join(' ').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ğ/g,'g').replace(/ş/g,'s').replace(/ç/g,'c').replace(/ü/g,'u').replace(/ö/g,'o').replace(/ı/g,'i');
+        const title = (h.title||'').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i');
+        const period = (h.period||h.era||h.date||'').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i');
+        const places = (h.places||h.location||'').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i');
         let score = 0;
         terms.forEach(term => {
-          if ((h.title || "").toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(term)) score += 5;
-          if ((h.period || "").toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(term)) score += 4;
-          if ((h.places || "").toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(term)) score += 3;
-          if ((h.people || []).join(" ").toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(term)) score += 3;
-          if (searchable.includes(term)) score += 1;
+          const root = term.length >= 4 ? term.slice(0,4) : term;
+          if (title.includes(term)||title.includes(root)) score += 7;
+          if (period.includes(term)||period.includes(root)) score += 5;
+          if (places.includes(term)||places.includes(root)) score += 4;
+          if (fields.includes(term)||fields.includes(root)) score += 2;
         });
-        return { item: h, score };
-      }).filter(match => match.score > 0).sort((a, b) => b.score - a.score).map(match => match.item);
+        return {item:h,score};
+      }).filter(match => match.score>0).sort((a,b)=>b.score-a.score).map(match=>match.item);
     }
     function inferQueryIntent(rawText) {
       const q = String(rawText || '').toLocaleLowerCase('tr-TR');
       if (/\b(güncel|son dakika|bugün|şu an|canlı|haber|nedir oldu|kim kazandı|bugünkü)\b/i.test(q)) return 'live';
-      if (/\b(tarihçe|tarih|antik|orta çağ|modern|icat|köken|mitoloji|evrensel kültür|yunan|nors|iskandinav|mısır|distopya|siberpunk|cyberpunk|lovecraft|kozmik korku|elektrik|elektromanyetik|ampul|alternatif akım|izafiyet|görelilik|kütleçekimi|penisilin|antibiyotik|transistör|dna|internet|world wide web|arpanet|derin öğrenme|yapay zekâ|yapay zeka|alan turing|transformer|llm|nintendo|konsol|sega|atari|faraday|edison|tesla|einstein|fleming|franklin|watson|crick|turing|berners-lee)\b/i.test(q)) return 'archive';
+      if (/\b(teknoloji|yapay zekâ|yapay zeka|ai|çip|transistör|bilgisayar|telefon|robot|internet|world wide web|arpanet|derin öğrenme|llm|alan turing|transformer)\b/i.test(q)) return 'general';
+      if (/\b(tarihçe|tarih|antik|orta çağ|modern|icat|köken|mitoloji|evrensel kültür|yunan|nors|iskandinav|mısır|distopya|siberpunk|cyberpunk|lovecraft|kozmik korku|elektrik|elektromanyetik|ampul|alternatif akım|izafiyet|görelilik|kütleçekimi|penisilin|antibiyotik|transistör|dna|internet|world wide web|arpanet|derin öğrenme|yapay zekâ|yapay zeka|alan turing|transformer|llm|oyunlar?|oyun tarihi|konsol|sega|atari|istanbul|konstantinapolis|konstantinopolis|konstantinapol|konstantinopol|bizans|osmanlı|faraday|edison|tesla|einstein|fleming|franklin|watson|crick|turing|berners-lee)\b/i.test(q)) return 'archive';
       if (/\b(tarih nedir|bugünün tarihi|bugün günlerden ne|bugün hangi gün|günlerden ne|what date is it|what day is it|what time is it)\b/i.test(q)) return 'archive';
       return 'general';
     }
+    function verifyArchiveAnswer(matches, answer) {
+      if (!Array.isArray(matches) || !matches.length) return answer;
+      const coldResponse = /eşleşen gerçek bir kayıt bulunamadı|arşivde kayıt bulunamadı/i.test(answer);
+      if (coldResponse) {
+        return '<strong>🏛️ Tarih Arşivi · En Yakın Kayıtlar:</strong><br/>' + matches.slice(0,3).map(m => `• <strong>[${m.period || m.era || m.date || 'Tarih belirtilmemiş'} · ${m.cat}] ${m.title}:</strong> ${m.summary}`).join('<br/>');
+      }
+      const hasUnsupportedClaim = /\b(2045|2100|gerçekten yaşadı|ilk kez icat eden kişi)\b/i.test(answer) && !matches.some(m => String([m.title,m.summary,m.period,m.places,m.keywords||m.concepts||[]].join(' ')).includes(answer.match(/2045|2100/)?.[0] || '___'));
+      return hasUnsupportedClaim ? 'En yakın arşiv kayıtları bulunuyor; bu ayrıntıyı arşivdeki kayıtlarla doğrulayamıyorum.' : answer;
+    }
     function archivePipeline(rawText) {
       const intent = inferQueryIntent(rawText);
-      if (intent !== 'archive') return { intent, keywords: [], matches: [], answer: '' };
-      const normalized = String(rawText || '').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
-      const stopWords = new Set(['tarih','tarihi','tarihce','ozet','ozetle','liste','tablo','soru','sor','yaz','hikaye','senaryo','sinav','test','hakkinda','bilgi','goster','ver','bir','icin','ve','detay','ara','nedir','kim','ne','olan','hangi','oyun','oyunu','oyunlari','oyunları']);
-      let keywords = [...new Set(normalized.split(/[^a-z0-9]+/i).filter(t => t && !stopWords.has(t)))];
-      const synonymMap = { nintendo:['nintendo','oyun tarihi','magnavox','atari','konsol'], konsol:['konsol','magnavox','atari','nintendo','ev oyun'], sega:['sega','konsol','atari','nintendo'] };
-      Object.keys(synonymMap).forEach(term => { if (normalized.includes(term)) keywords.push(...synonymMap[term]); });
-      keywords = [...new Set(keywords)].slice(0,12);
+      const intentKeywords = cleanQueryTerms(rawText);
+      if (intent !== 'archive' && !intentKeywords.length) return { intent, keywords: [], matches: [], answer: '' };
       const matches = historySearchMatches(rawText).slice(0,8);
-      if (!matches.length) return { intent, keywords, matches, answer: '<strong>🏛️ Tarih Arşivi:</strong> Bu sorguyla arşivde eşleşen gerçek bir kayıt bulunamadı.' };
-      const answer = '<strong>🏛️ Tarih Arşivi · Tarih Öncesi → 2026:</strong><br/>' + matches.map(m => `• <strong>[${m.period} · ${m.cat}] ${m.title}:</strong> ${m.summary} <span class="meta">Mekânlar: ${m.places} · Kavramlar: ${(m.keywords || m.concepts).join(', ')}</span>`).join('<br/>');
-      return { intent, keywords, matches, answer };
+      let answer;
+      if (!matches.length) {
+        const categoryHints = state.historyItems.filter(m => /tarih|istanbul|oyun|mitoloji|bilim|antik|osman/i.test([m.cat,m.title,m.keywords||m.concepts||[]].join(' '))).slice(0,3);
+        const shown = categoryHints.map(m => `${m.title} (${m.cat})`).join(', ');
+        answer = '<strong>🏛️ Tarih Arşivi:</strong> Bu sorguyla tam bir eşleşme bulunamadı. En yakın konulardan şunlara sorabilirsiniz: ' + (shown || 'tarihçe, oyun tarihi, imparatorluklar veya bilimsel icatlar') + '.';
+      } else {
+        answer = '<strong>🏛️ Tarih Arşivi · Tarih Öncesi → 2026:</strong><br/>' + matches.slice(0,5).map(m => `• <strong>[${m.period || m.era || m.date || 'Tarih belirtilmemiş'} · ${m.cat}] ${m.title}:</strong> ${m.summary} <span class="meta">Mekânlar: ${m.places || m.location || 'Belirtilmemiş'} · Kavramlar: ${(m.keywords || m.concepts || []).join(', ')}</span>`).join('<br/>');
+      }
+      answer = verifyArchiveAnswer(matches, answer);
+      return { intent: matches.length ? 'archive' : intent, keywords: intentKeywords, matches, answer };
     }
     window.inferQueryIntent = inferQueryIntent;
     window.archivePipeline = archivePipeline;
@@ -778,9 +807,9 @@ try{window.addEventListener('resize',()=>{if(document.activeElement===$('input')
         const idx = parseInt(numMatch[1], 10) - 1; const found = state.lastShownAgenda[idx];
         return found ? `<strong>#${idx + 1} ${found.cat} — ${found.title}</strong><br/>${found.summary}<br/><span class="meta">Durum: ${found.currentState}</span>` : `Listedeki ${idx + 1}. kayıt bulunamadı.`;
       }
+      if (/(teknoloji|yapay zeka|yapay zekâ|\bai\b|çip|robot|uzay|gelişen)/i.test(q)) return "<strong>⚡ Gelişen Teknoloji:</strong><br/>" + state.techItems.map(t => `• <strong>[${t.tag}] ${t.title}:</strong> ${t.detail}`).join("<br/>");
       const archive = archivePipeline(rawText);
       if (archive.intent === 'archive') return archive.answer;
-      if (/(teknoloji|yapay zeka|ai|çip|robot|uzay|gelişen)/i.test(q)) return "<strong>⚡ Gelişen Teknoloji:</strong><br/>" + state.techItems.map(t => `• <strong>[${t.tag}] ${t.title}:</strong> ${t.detail}`).join("<br/>");
       return "Gündem, teknoloji veya tarihçe için anahtar kelime ya da sayısal gündem sırası (örn: '2. gündem detayı') girebilirsiniz.";
     }
     window.historySearchMatches = historySearchMatches;

@@ -188,6 +188,30 @@ test('history filters and technology queries show their matching archive/stream'
   assert.equal(context.window.historySearchMatches('mitoloji')[0].cat, 'Mitoloji ve Evrensel Kültür');
 });
 
+test('four Turkish archive scenarios return real history matches and pass final verification', () => {
+  const { context } = loadChronoPulse();
+  const scenarios = [
+    ['Selam tarih hakkında bilgi verirmisin?', ['Tarih']],
+    ['Oyunlar hakkınds bilgi verirmisin', null],
+    ['İstanbulun eski adı?', ['İstanbul', 'Fethi', 'Konstantinopolis']],
+    ['Konstantinapol hakkında bilgi ?', ['Konstantinopolis', 'İstanbul', 'Bizans', 'Osmanlı']],
+  ];
+  for (const [query, titleHints] of scenarios) {
+    const matches = context.window.historySearchMatches(query);
+    const answer = context.runQuery(query);
+    if (titleHints) {
+      assert.ok(matches.length > 0, `no real archive match for: ${query}`);
+      assert.doesNotMatch(answer, /tam bir eşleşme bulunamadı|eşleşen gerçek bir kayıt bulunamadı/i);
+      assert.ok(titleHints.some(hint => matches.slice(0, 8).some(m => [m.title, m.summary, m.places].join(' ').includes(hint))), `unexpected matches for: ${query}`);
+    } else {
+      assert.equal(matches.length, 0, `generic game query must not match incidental archive mentions: ${query}`);
+      assert.doesNotMatch(answer, /\b(Tarih Arşivi)[^]*\bKayıtları\b/i);
+      assert.match(answer, /tam bir eşleşme bulunamadı|En Yakın/i);
+    }
+  }
+  assert.equal(context.appState.historyItems.length, 142);
+});
+
 test('manual refresh updates status and query submission renders the selected result', () => {
   const { context, elements } = loadChronoPulse();
   const refresh = elements.get('force-refresh-btn');

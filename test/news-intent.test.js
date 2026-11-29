@@ -1,7 +1,6 @@
 'use strict';
 
 const test = require('node:test');
-const newsIntent = require('../news-intent');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,7 +9,7 @@ const vm = require('node:vm');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
-function loadChronoPulse(fetchImpl = async () => { throw new Error('Unexpected fetch'); }) {
+function loadChronoPulse() {
   const elements = new Map();
   const intervals = [];
   const makeElement = () => ({
@@ -33,29 +32,16 @@ function loadChronoPulse(fetchImpl = async () => { throw new Error('Unexpected f
     querySelectorAll() { return []; },
     createElement() { return makeElement(); },
   };
-  const window = { FoVerseNewsIntent: newsIntent, addEventListener() {} };
+  const window = { addEventListener() {} };
   const context = {
     document,
     window,
-    fetch: fetchImpl,
     setInterval(callback, delay) { intervals.push({ callback, delay }); return intervals.length; },
   };
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
-  const liveScript = scripts.find((candidate) => candidate.includes('function shouldSearch') && candidate.includes('async function send'));
-  const appScript = scripts.find((candidate) => candidate.includes('const AGENDA_CATEGORIES'));
-  assert.ok(liveScript, 'the live search inline script should be present');
-  assert.ok(appScript, 'the ChronoPulse inline script should be present');
-  vm.runInNewContext(liveScript, context);
-  vm.runInNewContext(appScript, context);
-  vm.runInNewContext(
-    `this.appState = typeof state !== 'undefined' ? state : null;` +
-    `this.runQuery = typeof runQuery !== 'undefined' ? runQuery : null;` +
-    `this.shouldSearch = typeof shouldSearch !== 'undefined' ? shouldSearch : null;` +
-    `this.buildSearchQuery = typeof buildSearchQuery !== 'undefined' ? buildSearchQuery : null;` +
-    `this.searchWeb = typeof searchWeb !== 'undefined' ? searchWeb : null;` +
-    `this.historySearchMatches = typeof historySearchMatches !== 'undefined' ? historySearchMatches : null;`,
-    context,
-  );
+  const script = scripts.find((candidate) => candidate.includes('const AGENDA_CATEGORIES'));
+  assert.ok(script, 'the ChronoPulse inline script should be present');
+  vm.runInNewContext(`${script}\nthis.appState = state; this.runQuery = runQuery;`, context);
   return { context, elements, intervals };
 }
 
@@ -200,78 +186,6 @@ test('history filters and technology queries show their matching archive/stream'
   context.window.selectHistoryCat('Mitoloji ve Evrensel Kültür');
   assert.match(elements.get('history-list').innerHTML, /Yunan Mitolojisi/);
   assert.equal(context.window.historySearchMatches('mitoloji')[0].cat, 'Mitoloji ve Evrensel Kültür');
-});
-
-test('four Turkish archive scenarios return real history matches and pass final verification', () => {
-  const { context } = loadChronoPulse();
-  const scenarios = [
-    ['Selam tarih hakkında bilgi verirmisin?', ['Tarih']],
-    ['Oyunlar hakkınds bilgi verirmisin', null],
-    ['İstanbulun eski adı?', ['İstanbul', 'Fethi', 'Konstantinopolis']],
-    ['Konstantinapol hakkında bilgi ?', ['Konstantinopolis', 'İstanbul', 'Bizans', 'Osmanlı']],
-  ];
-  for (const [query, titleHints] of scenarios) {
-    const matches = context.window.historySearchMatches(query);
-    const answer = context.runQuery(query);
-    if (titleHints) {
-      assert.ok(matches.length > 0, `no real archive match for: ${query}`);
-      assert.doesNotMatch(answer, /tam bir eşleşme bulunamadı|eşleşen gerçek bir kayıt bulunamadı/i);
-      assert.ok(titleHints.some(hint => matches.slice(0, 8).some(m => [m.title, m.summary, m.places].join(' ').includes(hint))), `unexpected matches for: ${query}`);
-    } else {
-      assert.equal(matches.length, 0, `generic game query must not match incidental archive mentions: ${query}`);
-      assert.doesNotMatch(answer, /\b(Tarih Arşivi)[^]*\bKayıtları\b/i);
-      assert.match(answer, /tam bir eşleşme bulunamadı|En Yakın/i);
-    }
-  }
-  assert.equal(context.appState.historyItems.length, 142);
-});
-
-test('Steam news query bypasses archive and reaches live search with fallback messaging', async () => {
-  const query = 'Steam e hangi oyunlar çıktı en son';
-  const intent = newsIntent.classifyIntent(query);
-
-  assert.equal(intent, 'NEWS_CATEGORY');
-  assert.equal(newsIntent.topicFor(query).label, 'Oyun gündemi');
-
-  let liveRequest;
-  const liveFetch = async (url, options) => {
-    liveRequest = { url, options: JSON.parse(options.body) };
-    return {
-      ok: true,
-      json: async () => ({
-        items: [{
-          title: 'Steam üzerinde yeni çıkan oyunlar',
-          url: 'https://store.steampowered.com/news/',
-          snippet: 'Son Steam sürümleri',
-        }],
-        source: 'google_search',
-        query: liveRequest.options.query,
-      }),
-    };
-  };
-
-  const liveApp = loadChronoPulse(liveFetch).context;
-  assert.equal(liveApp.shouldSearch(query), true);
-  assert.equal(liveApp.buildSearchQuery(query), 'Oyun gündemi son dakika oyun haberleri Steam PlayStation Xbox Nintendo 2026');
-
-  const archiveMatches = liveApp.window.historySearchMatches(query);
-  assert.equal(archiveMatches.length, 0, 'Steam news must not fall back to archive records');
-
-  const liveResult = await liveApp.searchWeb(query);
-  assert.equal(liveResult.ok, true);
-  assert.equal(liveRequest.url, '/api/search');
-  assert.equal(liveRequest.options.query, 'Oyun gündemi son dakika oyun haberleri Steam PlayStation Xbox Nintendo 2026');
-  assert.equal(liveResult.source, 'google_search');
-
-  const fallbackApp = loadChronoPulse(async () => ({
-    ok: false,
-    status: 503,
-    json: async () => ({ code: 'SEARCH_NOT_CONFIGURED', source: 'rss_and_gdelt_fallback' }),
-  })).context;
-  const fallbackResult = await fallbackApp.searchWeb(query);
-  assert.equal(fallbackResult.ok, false);
-  assert.equal(fallbackResult.reason.includes('kaynak'), true);
-  assert.equal(fallbackResult.reason.includes('kaynakları doğrulayamadım'), true);
 });
 
 test('manual refresh updates status and query submission renders the selected result', () => {

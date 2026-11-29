@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const newsIntent = require('../news-intent');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,7 +10,7 @@ const vm = require('node:vm');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
-function loadChronoPulse() {
+function loadChronoPulse(fetchImpl = async () => { throw new Error('Unexpected fetch'); }) {
   const elements = new Map();
   const intervals = [];
   const makeElement = () => ({
@@ -32,16 +33,19 @@ function loadChronoPulse() {
     querySelectorAll() { return []; },
     createElement() { return makeElement(); },
   };
-  const window = { addEventListener() {} };
+  const window = { FoVerseNewsIntent: newsIntent, addEventListener() {} };
   const context = {
     document,
     window,
+    fetch: fetchImpl,
     setInterval(callback, delay) { intervals.push({ callback, delay }); return intervals.length; },
   };
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
-  const script = scripts.find((candidate) => candidate.includes('const AGENDA_CATEGORIES'));
+  const script = scripts.find((candidate) => candidate.includes('const AGENDA_CATEGORIES') && candidate.includes('function shouldSearch'))
+    || scripts.find((candidate) => candidate.includes('const AGENDA_CATEGORIES'));
   assert.ok(script, 'the ChronoPulse inline script should be present');
-  vm.runInNewContext(`${script}\nthis.appState = state; this.runQuery = runQuery;`, context);
+  vm.runInNewContext(script, context);
+  vm.runInNewContext('this.appState = state; this.runQuery = runQuery; this.shouldSearch = shouldSearch; this.buildSearchQuery = buildSearchQuery; this.searchWeb = searchWeb;', context);
   return { context, elements, intervals };
 }
 
@@ -210,6 +214,54 @@ test('four Turkish archive scenarios return real history matches and pass final 
     }
   }
   assert.equal(context.appState.historyItems.length, 142);
+});
+
+test('Steam news query bypasses archive and reaches live search with fallback messaging', async () => {
+  const query = 'Steam e hangi oyunlar çıktı en son';
+  const intent = newsIntent.classifyIntent(query);
+
+  assert.equal(intent.category, 'NEWS_CATEGORY');
+  assert.equal(newsIntent.topicFor(query).label, 'Oyun gündemi');
+
+  let liveRequest;
+  const liveFetch = async (url, options) => {
+    liveRequest = { url, options: JSON.parse(options.body) };
+    return {
+      ok: true,
+      json: async () => ({
+        items: [{
+          title: 'Steam üzerinde yeni çıkan oyunlar',
+          url: 'https://store.steampowered.com/news/',
+          snippet: 'Son Steam sürümleri',
+        }],
+        source: 'google_search',
+        query: liveRequest.options.query,
+      }),
+    };
+  };
+
+  const liveApp = loadChronoPulse(liveFetch).context;
+  assert.equal(liveApp.shouldSearch(query), true);
+  assert.equal(liveApp.buildSearchQuery(query), 'Oyun gündemi son dakika oyun haberleri Steam PlayStation Xbox Nintendo 2026');
+
+  const archiveMatches = liveApp.window.historySearchMatches(query);
+  assert.equal(archiveMatches.length, 0, 'Steam news must not fall back to archive records');
+
+  const liveResult = await liveApp.searchWeb(query);
+  assert.equal(liveResult.ok, true);
+  assert.equal(liveRequest.url, '/api/search');
+  assert.equal(liveRequest.options.query, 'Oyun gündemi Steam son çıkan oyunlar güncel haber 2026');
+  assert.equal(liveResult.source, 'google_search');
+
+  const fallbackApp = loadChronoPulse(async () => ({
+    ok: false,
+    status: 503,
+    json: async () => ({ code: 'SEARCH_NOT_CONFIGURED', source: 'rss_and_gdelt_fallback' }),
+  })).context;
+  const fallbackResult = await fallbackApp.searchWeb(query);
+  assert.equal(fallbackResult.ok, false);
+  assert.equal(fallbackResult.reason.includes('kaynak'), true);
+  assert.equal(fallbackResult.reason.includes('kaynakları doğrulayamadım'), true);
 });
 
 test('manual refresh updates status and query submission renders the selected result', () => {

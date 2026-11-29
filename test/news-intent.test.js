@@ -41,7 +41,7 @@ function loadChronoPulse() {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
   const script = scripts.find((candidate) => candidate.includes('const AGENDA_CATEGORIES'));
   assert.ok(script, 'the ChronoPulse inline script should be present');
-  vm.runInNewContext(`${script}\nthis.appState = state; this.runQuery = runQuery;`, context);
+  vm.runInNewContext(`${script}\nthis.appState = state; this.runQuery = runQuery; this.shouldSearch = shouldSearch;`, context);
   return { context, elements, intervals };
 }
 
@@ -201,4 +201,35 @@ test('manual refresh updates status and query submission renders the selected re
   assert.equal(prevented, true);
   assert.equal(input.value, '');
   assert.match(elements.get('query-output').innerHTML, /Gelişen Teknoloji/);
+});
+
+test('shouldSearch is defined, exported and triggers live search on weak archive matches or live news', () => {
+  const { context } = loadChronoPulse();
+  const shouldSearch = context.window.shouldSearch;
+  assert.equal(typeof shouldSearch, 'function');
+  assert.equal(shouldSearch(''), false);
+  assert.equal(shouldSearch('   <b></b>  '), false);
+  assert.equal(shouldSearch('merhaba nasılsın'), false);
+  assert.equal(shouldSearch('Sanayi Devrimi tarihi'), false);
+  assert.equal(shouldSearch('penisilin'), false);
+  assert.equal(shouldSearch('Zorgonya imparatorluğu tarihi'), true);
+  assert.equal(shouldSearch('bugün son dakika haberleri'), true);
+  assert.equal(shouldSearch('latest gaming news'), true);
+  assert.match(context.window.historyArchiveContext('penisilin'), /LOCAL HISTORY ARCHIVE CONTEXT[\s\S]*Penisilinin Keşfi/);
+  assert.equal(context.window.historyArchiveContext('xqzv'), '');
+
+  context.window.foverseLiveSearchIntent = (query) => /kur/i.test(query);
+  assert.equal(shouldSearch('dolar kuru'), true);
+  assert.equal(shouldSearch('Sanayi Devrimi tarihi'), false);
+});
+
+test('chat flow: cleanup, archive scan, live /api/search fallback and context merge are wired', () => {
+  assert.match(html, /window\.foverseLiveSearchIntent=shouldSearch;/);
+  assert.match(html, /\(numberedAgenda\|\|!shouldSearch\(q\)\)/);
+  assert.match(html, /const needsSearch=!!resolvedNews\|\|shouldSearch\(effectiveQuery\)/);
+  assert.match(html, /fetch\('\/api\/search'/);
+  assert.match(html, /searchContext\+=window\.historyArchiveContext\(effectiveQuery\);try\{answer=await callGemini\(/);
+  const mainIndex = html.indexOf('window.foverseLiveSearchIntent=shouldSearch;');
+  const archiveIndex = html.indexOf('function shouldSearch(rawText)');
+  assert.ok(mainIndex > 0 && archiveIndex > mainIndex, 'archive-aware shouldSearch must load after the live intent export');
 });
